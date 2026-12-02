@@ -1,33 +1,42 @@
-name: Build & Deploy HEXIDE APK
+name: Build & Release HEXIDE Android
 
 on:
   push:
     branches: [ main, master ]
+    paths:
+      - 'hexide-phase*.zip'
+      - 'app/**'
+      - 'core/**'
+      - 'domain/**'
+      - 'data/**'
+      - 'engines/**'
+      - 'feature/**'
+      - 'gradle/**'
+      - 'settings.gradle.kts'
+      - 'build.gradle.kts'
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release tag (e.g. v0.1.0-phase1)'
+        description: 'Release tag (e.g. v1.0.0)'
         required: false
-        default: 'v0.1.0-phase1'
+        default: 'v1.0.0'
 
 permissions:
   contents: write
 
 jobs:
-  build-and-deploy:
-    name: Test, Build & Publish APK
+  build-android:
+    name: Test, Build APK & AAB, and Publish Release
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout HexIDE-v2
         uses: actions/checkout@v4
 
-      - name: Unpack latest hexide-phase ZIP
-        id: unpack
+      - name: Unpack ZIP if not yet extracted
         run: |
           LATEST_ZIP=$(ls -1v hexide-phase*.zip 2>/dev/null | tail -n 1 || true)
-          if [ -n "$LATEST_ZIP" ]; then
-            echo "Unpacking $LATEST_ZIP..."
+          if [ -n "$LATEST_ZIP" ] && [ ! -f "settings.gradle.kts" ]; then
             rm -rf /tmp/hexide_unpack
             unzip -o "$LATEST_ZIP" -d /tmp/hexide_unpack
             if [ -d "/tmp/hexide_unpack/hexide" ]; then
@@ -35,10 +44,6 @@ jobs:
             else
               cp -rf /tmp/hexide_unpack/. .
             fi
-            PHASE_NAME="${LATEST_ZIP%.zip}"
-            echo "phase_name=$PHASE_NAME" >> "$GITHUB_OUTPUT"
-          else
-            echo "phase_name=hexide-build" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Set up JDK 17
@@ -52,29 +57,30 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Run unit tests
+      - name: Run Android Unit Tests
         run: gradle testDebugUnitTest --stacktrace
 
-      - name: Build Debug APK
-        run: gradle :app:assembleDebug --stacktrace
+      - name: Build Debug APK & Release AAB
+        run: gradle :app:assembleDebug :app:bundleRelease --stacktrace
 
-      - name: Rename APK for release
+      - name: Collect Release Artifacts
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/${{ steps.unpack.outputs.phase_name }}-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/hexide-v1.0.0-debug.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "dist/hexide-v1.0.0-release-unsigned.aab"
 
-      - name: Upload APK Artifact
+      - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.unpack.outputs.phase_name }}-debug-apk
-          path: dist/*.apk
+          name: hexide-v1.0.0-artifacts
+          path: dist/*
           if-no-files-found: error
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.release_tag || format('{0}-{1}', steps.unpack.outputs.phase_name, github.run_number) }}
-          name: HEXIDE (${{ steps.unpack.outputs.phase_name }} · Run #${{ github.run_number }})
-          prerelease: true
-          files: dist/*.apk
+          tag_name: ${{ github.event.inputs.release_tag || format('v1.0.0-rc.{0}', github.run_number) }}
+          name: HEXIDE v1.0.0 (Run #${{ github.run_number }})
+          prerelease: false
+          files: dist/*
           
