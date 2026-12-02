@@ -1,0 +1,38 @@
+name: Unpack HEXIDE ZIP into Repo
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    name: Extract ZIP & Commit Source
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout HexIDE-v2
+        uses: actions/checkout@v4
+
+      - name: Extract latest hexide ZIP
+        run: |
+          LATEST_ZIP=$(ls -1v hexide-phase*.zip 2>/dev/null | tail -n 1 || true)
+          if [ -z "$LATEST_ZIP" ]; then
+            echo "No hexide-phase*.zip found in repository root."
+            exit 1
+          fi
+          rm -rf /tmp/hexide_unpack
+          unzip -o "$LATEST_ZIP" -d /tmp/hexide_unpack
+          if [ -d "/tmp/hexide_unpack/hexide" ]; then
+            cp -rf /tmp/hexide_unpack/hexide/. .
+          else
+            cp -rf /tmp/hexide_unpack/. .
+          fi
+          rm -f hexide-phase*.zip
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Unpack $LATEST_ZIP into HexIDE-v2" || echo "Nothing to commit"
+          git push
+          
